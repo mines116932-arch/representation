@@ -1,0 +1,495 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { 
+  Users, 
+  Trash2, 
+  RotateCcw, 
+  Play, 
+  Settings, 
+  ChevronRight, 
+  ChevronLeft,
+  CheckCircle2, 
+  Volume2, 
+  VolumeX,
+  Save,
+  X,
+  AlertCircle,
+  ArrowLeft
+} from 'lucide-react';
+
+// --- 사운드 엔진 (Web Audio API) ---
+const useSoundEngine = () => {
+  const [isMuted, setIsMuted] = useState(false);
+  const audioCtx = useRef(null);
+
+  const initAudio = () => {
+    if (!audioCtx.current) {
+      audioCtx.current = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  };
+
+  const playHeartbeat = useCallback(() => {
+    if (isMuted) return;
+    initAudio();
+    const osc = audioCtx.current.createOscillator();
+    const gain = audioCtx.current.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(60, audioCtx.current.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + 0.1);
+    gain.gain.setValueAtTime(0.5, audioCtx.current.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + 0.1);
+    osc.connect(gain);
+    gain.connect(audioCtx.current.destination);
+    osc.start();
+    osc.stop(audioCtx.current.currentTime + 0.1);
+  }, [isMuted]);
+
+  const playFanfare = useCallback(() => {
+    if (isMuted) return;
+    initAudio();
+    const frequencies = [523.25, 659.25, 783.99, 1046.50]; 
+    frequencies.forEach((f, i) => {
+      const osc = audioCtx.current.createOscillator();
+      const gain = audioCtx.current.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, audioCtx.current.currentTime + i * 0.1);
+      gain.gain.setValueAtTime(0.2, audioCtx.current.currentTime + i * 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.current.currentTime + i * 0.1 + 0.5);
+      osc.connect(gain);
+      gain.connect(audioCtx.current.destination);
+      osc.start(audioCtx.current.currentTime + i * 0.1);
+      osc.stop(audioCtx.current.currentTime + i * 0.1 + 0.5);
+    });
+  }, [isMuted]);
+
+  return { playHeartbeat, playFanfare, isMuted, setIsMuted };
+};
+
+// --- 메인 앱 컴포넌트 ---
+export default function App() {
+  const [classes, setClasses] = useState([
+    { id: 1, name: '1학년 1반', students: ['김민준', '이서연', '박도윤', '최지우', '정예준', '강하은', '조현우', '윤서아'] },
+    { id: 2, name: '1학년 2반', students: ['임준서', '한채원', '오건우', '서윤아', '황민재', '권다은'] }
+  ]);
+  const [selectedClassId, setSelectedClassId] = useState(1);
+  const [presentedIds, setPresentedIds] = useState({}); 
+  const [isSpinning, setIsSpinning] = useState(false);
+  const [result, setResult] = useState(null);
+  const [view, setView] = useState('main'); 
+  const [spinningName, setSpinningName] = useState('');
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  
+  const { playHeartbeat, playFanfare, isMuted, setIsMuted } = useSoundEngine();
+
+  // 현재 선택된 학급이 삭제되었을 경우를 대비한 안전 장치
+  useEffect(() => {
+    if (classes.length > 0) {
+      const exists = classes.find(c => c.id === selectedClassId);
+      if (!exists) {
+        setSelectedClassId(classes[0].id);
+        setResult(null);
+      }
+    }
+  }, [classes, selectedClassId]);
+
+  const currentClass = classes.find(c => c.id === selectedClassId) || (classes.length > 0 ? classes[0] : { name: '학급 없음', students: [] });
+  const currentPresented = presentedIds[selectedClassId] || [];
+  const availableStudents = currentClass.students.filter(s => !currentPresented.includes(s));
+
+  const pickPresenter = () => {
+    if (isSpinning || availableStudents.length === 0) return;
+
+    setIsSpinning(true);
+    setResult(null);
+    
+    let duration = 3000;
+    let startTime = Date.now();
+    
+    const spin = () => {
+      const now = Date.now();
+      const elapsed = now - startTime;
+      
+      if (elapsed < duration) {
+        const randomIndex = Math.floor(Math.random() * availableStudents.length);
+        setSpinningName(availableStudents[randomIndex]);
+        playHeartbeat();
+        const nextTick = 50 + (elapsed / duration) * 300;
+        setTimeout(spin, nextTick);
+      } else {
+        const finalIndex = Math.floor(Math.random() * availableStudents.length);
+        const winner = availableStudents[finalIndex];
+        setResult(winner);
+        setSpinningName(winner);
+        setIsSpinning(false);
+        playFanfare();
+        
+        setPresentedIds(prev => ({
+          ...prev,
+          [selectedClassId]: [...(prev[selectedClassId] || []), winner]
+        }));
+      }
+    };
+
+    spin();
+  };
+
+  const handleReset = () => {
+    setPresentedIds(prev => ({ ...prev, [selectedClassId]: [] }));
+    setResult(null);
+    setShowResetConfirm(false);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FDFBF7] text-slate-800 font-sans p-4 md:p-8 flex flex-col items-center">
+      {/* 상단 헤더 */}
+      <header className="w-full max-w-4xl flex flex-col md:flex-row justify-between items-center mb-8 gap-4">
+        <div className="flex items-center gap-3">
+          <div className="bg-amber-100 p-3 rounded-2xl shadow-sm">
+            <Users className="text-amber-600 w-8 h-8" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-800">두근두근 랜덤 발표자</h1>
+            <p className="text-sm text-slate-500">즐거운 교실을 만드는 랜덤 뽑기</p>
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-2">
+          {classes.length > 0 && view === 'main' && (
+            <select 
+              className="bg-white border border-slate-200 px-4 py-2.5 rounded-xl shadow-sm focus:ring-2 focus:ring-amber-500 outline-none transition-all cursor-pointer font-medium"
+              value={selectedClassId}
+              onChange={(e) => {
+                setSelectedClassId(Number(e.target.value));
+                setResult(null);
+              }}
+            >
+              {classes.map(c => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
+          )}
+          
+          <button 
+            onClick={() => setView(view === 'main' ? 'manage' : 'main')}
+            className={`p-2.5 rounded-xl border transition-all shadow-sm ${view === 'manage' ? 'bg-amber-500 border-amber-500 text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'}`}
+            title="학급 관리"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+          
+          <button 
+            onClick={() => setIsMuted(!isMuted)}
+            className="p-2.5 bg-white border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors shadow-sm"
+            title="소리 설정"
+          >
+            {isMuted ? <VolumeX className="w-5 h-5 text-slate-400" /> : <Volume2 className="w-5 h-5 text-amber-500" />}
+          </button>
+        </div>
+      </header>
+
+      {view === 'main' ? (
+        classes.length > 0 ? (
+          <main className="w-full max-w-5xl grid grid-cols-1 lg:grid-cols-3 gap-8 animate-in fade-in duration-300">
+            {/* 왼쪽: 통계 및 목록 */}
+            <section className="bg-white rounded-3xl p-6 shadow-xl shadow-slate-200/50 border border-slate-100 flex flex-col h-fit relative">
+              <div className="flex justify-between items-center mb-6">
+                <h2 className="text-lg font-bold flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-500" />
+                  발표 현황
+                </h2>
+                <button 
+                  onClick={() => setShowResetConfirm(true)}
+                  className="text-xs flex items-center gap-1 text-slate-400 hover:text-rose-500 transition-colors"
+                >
+                  <RotateCcw className="w-3 h-3" /> 초기화
+                </button>
+              </div>
+
+              {showResetConfirm && (
+                <div className="absolute inset-0 bg-white/95 z-10 rounded-3xl p-6 flex flex-col items-center justify-center text-center animate-in fade-in duration-200">
+                  <AlertCircle className="w-10 h-10 text-rose-500 mb-4" />
+                  <p className="font-bold text-slate-800 mb-1">발표 기록을 초기화할까요?</p>
+                  <p className="text-sm text-slate-500 mb-6">이 작업은 되돌릴 수 없습니다.</p>
+                  <div className="flex gap-2 w-full">
+                    <button onClick={handleReset} className="flex-1 py-2.5 bg-rose-500 text-white rounded-xl font-bold text-sm">초기화</button>
+                    <button onClick={() => setShowResetConfirm(false)} className="flex-1 py-2.5 bg-slate-100 text-slate-600 rounded-xl font-bold text-sm">취소</button>
+                  </div>
+                </div>
+              )}
+              
+              <div className="space-y-4 overflow-y-auto max-h-[400px] pr-2">
+                <div className="flex justify-between text-sm mb-2 px-1">
+                  <span className="text-slate-500">남은 인원</span>
+                  <span className="font-bold text-amber-600">{availableStudents.length}명</span>
+                </div>
+                <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden mb-6">
+                  <div 
+                    className="bg-amber-400 h-full transition-all duration-500" 
+                    style={{ width: `${(currentPresented.length / Math.max(currentClass.students.length, 1)) * 100}%` }}
+                  ></div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {currentClass.students.map((name, idx) => {
+                    const isPresented = currentPresented.includes(name);
+                    return (
+                      <div 
+                        key={idx}
+                        className={`px-3 py-2 rounded-lg text-sm transition-all border ${
+                          isPresented 
+                          ? 'bg-slate-50 text-slate-300 border-transparent' 
+                          : 'bg-white text-slate-700 border-slate-100 shadow-sm'
+                        }`}
+                      >
+                        {name}
+                        {isPresented && <span className="ml-1 text-[10px] font-bold text-emerald-400">완료</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+
+            {/* 중앙: 메인 뽑기 화면 */}
+            <section className="lg:col-span-2 flex flex-col items-center justify-center space-y-8">
+              <div className="relative w-full aspect-[16/9] max-w-2xl bg-white rounded-[40px] shadow-2xl border-[12px] border-amber-50 flex flex-col items-center justify-center overflow-hidden">
+                <div className="absolute top-4 left-4 w-12 h-12 border-t-4 border-l-4 border-amber-200 rounded-tl-xl"></div>
+                <div className="absolute bottom-4 right-4 w-12 h-12 border-b-4 border-r-4 border-amber-200 rounded-br-xl"></div>
+                
+                {isSpinning || result ? (
+                  <div className="flex flex-col items-center">
+                    <div className={`text-7xl md:text-9xl font-black transition-all duration-300 ${isSpinning ? 'scale-90 text-slate-200' : 'scale-110 text-amber-600'}`}>
+                      {spinningName}
+                    </div>
+                    {!isSpinning && result && (
+                      <div className="mt-8 px-8 py-3 bg-emerald-50 text-emerald-600 rounded-full font-bold text-xl animate-bounce shadow-sm border border-emerald-100">
+                        축하합니다! 발표 당첨! 🎉
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col items-center text-slate-300">
+                    {availableStudents.length > 0 ? (
+                      <>
+                        <div className="w-32 h-32 bg-slate-50 rounded-full flex items-center justify-center mb-6">
+                          <Play className="w-16 h-16 ml-2 text-slate-200 fill-current" />
+                        </div>
+                        <p className="text-xl font-medium text-slate-400">버튼을 눌러 발표자를 뽑으세요</p>
+                      </>
+                    ) : (
+                      <div className="text-center">
+                        <p className="text-2xl font-bold text-slate-400 mb-2">모든 학생이 발표했습니다!</p>
+                        <button onClick={() => setShowResetConfirm(true)} className="text-amber-500 underline">명단 초기화하기</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={pickPresenter}
+                disabled={isSpinning || availableStudents.length === 0}
+                className={`group relative flex items-center gap-4 px-12 py-6 rounded-full text-2xl font-black transition-all transform active:scale-95 shadow-xl ${
+                  isSpinning || availableStudents.length === 0
+                  ? 'bg-slate-100 text-slate-300 cursor-not-allowed'
+                  : 'bg-amber-500 text-white hover:bg-amber-600 hover:shadow-amber-200 hover:-translate-y-1'
+                }`}
+              >
+                {isSpinning ? '추첨 중...' : '오늘의 발표자는?'}
+                <div className="bg-white/20 p-2 rounded-full">
+                  <ChevronRight className="w-6 h-6" />
+                </div>
+              </button>
+            </section>
+          </main>
+        ) : (
+          <div className="flex flex-col items-center justify-center py-20 text-center animate-in fade-in duration-300">
+            <Users className="w-16 h-16 text-slate-200 mb-4" />
+            <p className="text-slate-400 text-lg mb-6">등록된 학급이 없습니다. 학급을 먼저 추가해주세요.</p>
+            <button 
+              onClick={() => setView('manage')}
+              className="bg-amber-500 text-white px-8 py-3 rounded-2xl font-bold shadow-lg shadow-amber-100 hover:bg-amber-600 transition-colors"
+            >
+              학급 관리하러 가기
+            </button>
+          </div>
+        )
+      ) : (
+        <ClassManager classes={classes} setClasses={setClasses} onClose={() => setView('main')} />
+      )}
+
+      <footer className="mt-auto py-8 text-slate-400 text-sm">
+        &copy; 2024 두근두근 랜덤 발표자 뽑기 - 선생님의 든든한 파트너
+      </footer>
+    </div>
+  );
+}
+
+// --- 학급 관리 컴포넌트 ---
+function ClassManager({ classes, setClasses, onClose }) {
+  const [editingClass, setEditingClass] = useState(null);
+  const [newName, setNewName] = useState('');
+  const [newStudents, setNewStudents] = useState('');
+  const [deleteConfirmId, setDeleteConfirmId] = useState(null);
+
+  const handleDelete = (id) => {
+    setClasses(prev => prev.filter(c => c.id !== id));
+    setDeleteConfirmId(null);
+  };
+
+  const saveClass = () => {
+    if (!newName.trim()) return;
+    const studentList = newStudents.split(/[,\n]/).map(s => s.trim()).filter(s => s !== '');
+    
+    if (editingClass) {
+      setClasses(prev => prev.map(c => c.id === editingClass.id ? { ...c, name: newName, students: studentList } : c));
+    } else {
+      setClasses(prev => [...prev, { id: Date.now(), name: newName, students: studentList }]);
+    }
+    
+    setEditingClass(null);
+    setNewName('');
+    setNewStudents('');
+  };
+
+  const startEdit = (cls) => {
+    setEditingClass(cls);
+    setNewName(cls.name);
+    setNewStudents(cls.students.join(', '));
+    setDeleteConfirmId(null);
+  };
+
+  return (
+    <main className="w-full max-w-2xl bg-white rounded-3xl p-6 md:p-8 shadow-xl border border-slate-100 animate-in fade-in slide-in-from-bottom-4 duration-300">
+      {/* 관리자 헤더 - 뒤로가기 버튼 추가 */}
+      <div className="flex justify-between items-center mb-8 border-b border-slate-50 pb-4">
+        <button 
+          onClick={onClose}
+          className="flex items-center gap-2 px-3 py-2 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-xl transition-all font-medium group"
+        >
+          <ArrowLeft className="w-5 h-5 group-hover:-translate-x-1 transition-transform" />
+          <span>메인으로 돌아가기</span>
+        </button>
+        
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-bold text-slate-300 uppercase tracking-widest bg-slate-50 px-2 py-1 rounded">Admin Mode</span>
+          <button onClick={onClose} className="p-2 hover:bg-slate-100 rounded-full transition-colors text-slate-300">
+            <X className="w-6 h-6" />
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-8">
+        <h2 className="text-2xl font-bold flex items-center gap-2 text-slate-800">
+          <Settings className="w-6 h-6 text-amber-500" />
+          학급 명단 관리
+        </h2>
+
+        <div className="bg-amber-50/50 rounded-2xl p-6 border border-amber-100/50">
+          <h3 className="font-bold text-amber-800 mb-4 flex items-center gap-2">
+            {editingClass ? <RotateCcw className="w-4 h-4" /> : <Save className="w-4 h-4" />}
+            {editingClass ? '학급 정보 수정' : '새 학급 추가'}
+          </h3>
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-amber-700 ml-1">학급 이름</label>
+              <input 
+                type="text" 
+                placeholder="예: 2학년 3반"
+                className="w-full px-4 py-3 rounded-xl border border-amber-200 focus:ring-2 focus:ring-amber-500 outline-none bg-white transition-shadow"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-amber-700 ml-1">학생 명단</label>
+              <textarea 
+                placeholder="학생 이름을 쉼표(,)나 줄바꿈으로 구분하여 입력하세요"
+                className="w-full px-4 py-3 rounded-xl border border-amber-200 focus:ring-2 focus:ring-amber-500 outline-none h-32 bg-white resize-none transition-shadow"
+                value={newStudents}
+                onChange={(e) => setNewStudents(e.target.value)}
+              ></textarea>
+            </div>
+            <div className="flex gap-2 pt-2">
+              <button 
+                onClick={saveClass}
+                className="flex-1 bg-amber-500 text-white font-bold py-3.5 rounded-xl hover:bg-amber-600 transition-all shadow-lg shadow-amber-200 flex items-center justify-center gap-2 active:scale-95"
+              >
+                <Save className="w-5 h-5" /> {editingClass ? '변경사항 저장' : '학급 추가하기'}
+              </button>
+              {editingClass && (
+                <button 
+                  onClick={() => { setEditingClass(null); setNewName(''); setNewStudents(''); }}
+                  className="px-6 py-3.5 bg-white border border-amber-200 text-amber-600 rounded-xl font-bold hover:bg-amber-50 transition-colors"
+                >
+                  취소
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-4">
+          <h3 className="font-bold text-slate-600 flex items-center gap-2 ml-1">
+            <Users className="w-4 h-4" /> 등록된 학급 목록 ({classes.length})
+          </h3>
+          {classes.length === 0 ? (
+            <div className="text-center py-12 text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">
+              <Users className="w-12 h-12 mx-auto mb-3 opacity-20" />
+              <p>추가된 학급이 없습니다.<br/>위의 양식을 작성해 학급을 추가해보세요!</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3">
+              {classes.map(c => (
+                <div key={c.id} className="relative overflow-hidden p-5 bg-white border border-slate-100 rounded-2xl hover:border-amber-300 hover:shadow-md transition-all group">
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-slate-800 text-lg">{c.name}</p>
+                        <span className="px-2 py-0.5 bg-slate-100 text-slate-500 rounded text-[10px] font-bold">{c.students.length}명</span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-1 truncate max-w-md">{c.students.slice(0, 5).join(', ')}{c.students.length > 5 ? ' 외...' : ''}</p>
+                    </div>
+                    <div className="flex gap-1">
+                      <button 
+                        onClick={() => startEdit(c)}
+                        className="p-2.5 text-slate-400 hover:text-amber-500 hover:bg-amber-50 rounded-xl transition-all"
+                        title="수정"
+                      >
+                        <Settings className="w-5 h-5" />
+                      </button>
+                      <button 
+                        onClick={() => setDeleteConfirmId(c.id)}
+                        className="p-2.5 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all"
+                        title="삭제"
+                      >
+                        <Trash2 className="w-5 h-5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {deleteConfirmId === c.id && (
+                    <div className="absolute inset-0 bg-rose-50/95 z-10 flex items-center justify-between px-6 animate-in slide-in-from-right duration-300 backdrop-blur-sm">
+                      <div className="flex items-center gap-3">
+                        <div className="bg-rose-100 p-2 rounded-full">
+                          <AlertCircle className="w-5 h-5 text-rose-600" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-bold text-rose-700">이 학급을 삭제할까요?</p>
+                          <p className="text-[10px] text-rose-500">발표 기록도 모두 사라집니다.</p>
+                        </div>
+                      </div>
+                      <div className="flex gap-2">
+                        <button onClick={() => handleDelete(c.id)} className="px-4 py-2 bg-rose-500 text-white text-xs font-bold rounded-xl shadow-sm hover:bg-rose-600 transition-colors">삭제</button>
+                        <button onClick={() => setDeleteConfirmId(null)} className="px-4 py-2 bg-white text-slate-600 text-xs font-bold rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors">취소</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </main>
+  );
+}
